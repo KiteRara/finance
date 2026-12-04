@@ -2,5 +2,8 @@
   "appId": "com.finance.app",
   "appName": "finance",
   "webDir": "www",
-  "server": { "cleartext": true }
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
 }
