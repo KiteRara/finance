@@ -59,12 +59,22 @@ const state = {
   },
   insights: null,
   pluggyStatus: null,
+  auth: { auth_enabled: false, authenticated: true, username: null, source: null },
   activeTab: 'overview',
   eventSource: null,
   deferredInstallPrompt: null
 };
 
-/* ---- API configuration ---- */
+/* ---- Auth Token & API configuration ---- */
+function getAuthToken() {
+  return (localStorage.getItem('finance_auth_token') || '').trim();
+}
+
+function setAuthToken(token) {
+  if (token) localStorage.setItem('finance_auth_token', token);
+  else localStorage.removeItem('finance_auth_token');
+}
+
 function getApiBase() {
   const saved = (localStorage.getItem('finance_api_base') || '').trim().replace(/\/+$/, '');
   if (saved) return saved;
@@ -77,12 +87,22 @@ function getApiBase() {
 async function apiFetch(path, options = {}) {
   const url = `${getApiBase()}${path}`;
   const headers = { ...(options.headers || {}) };
+  const token = getAuthToken();
+  if (token && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
   if (options.body && typeof options.body === 'string' && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
   const resp = await fetch(url, { ...options, headers });
   const contentType = resp.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await resp.json() : await resp.text();
+  if (resp.status === 401 && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/change-password')) {
+    setAuthToken('');
+    closeRealtimeEvents();
+    showLoginScreen('Sua sess\u00e3o expirou. Fa\u00e7a login novamente.');
+    throw new Error('Autentica\u00e7\u00e3o necess\u00e1ria');
+  }
   if (!resp.ok) {
     const msg = (data && typeof data === 'object' && (data.detail || data.message)) || `Erro HTTP ${resp.status}`;
     throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
@@ -196,14 +216,20 @@ async function promptPwaInstall() {
 }
 
 /* ---- Real-Time Server-Sent Events (SSE) ---- */
-function initRealtimeEvents() {
+function closeRealtimeEvents() {
   if (state.eventSource) {
     try { state.eventSource.close(); } catch {}
     state.eventSource = null;
   }
+}
+
+function initRealtimeEvents() {
+  closeRealtimeEvents();
   const badge = document.getElementById('live-badge');
   try {
-    const es = new EventSource(`${getApiBase()}/api/events`);
+    const token = getAuthToken();
+    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+    const es = new EventSource(`${getApiBase()}/api/events${qs}`);
     state.eventSource = es;
 
     const markOnline = () => {
@@ -340,6 +366,224 @@ function filterByAccount(accountId) {
   renderOverview();
 }
 
+/* ---- Authentication UI & Flows ---- */
+let authScreenMode = 'login'; // 'login' | 'setup'
+
+function showLoginScreen(errorMsg = '', mode = 'login') {
+  authScreenMode = mode;
+  const scr = document.getElementById('auth-screen');
+  const titleEl = document.getElementById('auth-title');
+  const subEl = document.getElementById('auth-subtitle');
+  const pass2Wrap = document.getElementById('login-pass2-wrap');
+  const pass2In = document.getElementById('login-pass2');
+  const userIn = document.getElementById('login-user');
+  const btn = document.getElementById('btn-login-submit');
+  const errEl = document.getElementById('login-error');
+  const apiIn = document.getElementById('login-api-base');
+
+  if (mode === 'setup') {
+    if (titleEl) titleEl.textContent = 'Criar usuário e senha';
+    if (subEl) subEl.textContent = 'Primeiro acesso: defina seu login pessoal para proteger suas finanças no PC e no celular.';
+    if (pass2Wrap) pass2Wrap.style.display = 'flex';
+    if (pass2In) pass2In.required = true;
+    if (userIn && !userIn.value) userIn.value = 'admin';
+    if (btn) btn.textContent = 'Criar acesso e entrar';
+  } else {
+    if (titleEl) titleEl.textContent = 'Entrar na sua conta';
+    if (subEl) subEl.textContent = 'Acesse suas contas, faturas e insights em tempo real.';
+    if (pass2Wrap) pass2Wrap.style.display = 'none';
+    if (pass2In) { pass2In.required = false; pass2In.value = ''; }
+    if (btn) btn.textContent = 'Entrar';
+  }
+
+  if (apiIn) apiIn.value = localStorage.getItem('finance_api_base') || '';
+  if (errEl) errEl.textContent = errorMsg || '';
+  if (scr) {
+    scr.classList.add('open');
+    scr.setAttribute('aria-hidden', 'false');
+    setTimeout(() => (mode === 'setup' ? document.getElementById('login-pass') : userIn)?.focus(), 120);
+  }
+}
+
+function hideLoginScreen() {
+  const scr = document.getElementById('auth-screen');
+  if (scr) {
+    scr.classList.remove('open');
+    scr.setAttribute('aria-hidden', 'true');
+  }
+}
+
+function renderAuthSettings() {
+  const pill = document.getElementById('auth-status-pill');
+  const desc = document.getElementById('auth-settings-desc');
+  const setupBox = document.getElementById('auth-setup-box');
+  const manageBox = document.getElementById('auth-manage-box');
+  const logoutTop = document.getElementById('btn-logout-top');
+  const a = state.auth || {};
+
+  if (a.auth_enabled) {
+    if (pill) { pill.textContent = 'Protegido'; pill.className = 'status-pill status-ok'; }
+    if (desc) desc.textContent = `Sess\u00e3o ativa como "${a.username || 'admin'}". Todas as rotas da API exigem login.`;
+    if (setupBox) setupBox.style.display = 'none';
+    if (manageBox) manageBox.style.display = 'block';
+    if (logoutTop) logoutTop.style.display = 'inline-flex';
+  } else {
+    if (pill) { pill.textContent = 'Sem senha'; pill.className = 'status-pill status-warn'; }
+    if (desc) desc.textContent = 'Ative um usu\u00e1rio e senha abaixo para proteger o acesso pelo celular ou na nuvem.';
+    if (setupBox) setupBox.style.display = 'block';
+    if (manageBox) manageBox.style.display = 'none';
+    if (logoutTop) logoutTop.style.display = 'none';
+  }
+}
+
+async function checkAuthAndBoot() {
+  try {
+    const res = await apiFetch('/api/auth/status');
+    state.auth = res.data || state.auth;
+    renderAuthSettings();
+    if (!state.auth.auth_enabled) {
+      showLoginScreen('', 'setup');
+      return false;
+    }
+    if (!state.auth.authenticated) {
+      showLoginScreen('', 'login');
+      return false;
+    }
+    hideLoginScreen();
+    await refreshAll();
+    initRealtimeEvents();
+    return true;
+  } catch (err) {
+    console.error('Auth status check failed:', err);
+    showLoginScreen('N\u00e3o foi poss\u00edvel conectar ao servidor. Verifique a URL abaixo.', 'login');
+    return false;
+  }
+}
+
+async function submitAuthForm(e) {
+  e.preventDefault();
+  const user = (document.getElementById('login-user')?.value || '').trim();
+  const pass = document.getElementById('login-pass')?.value || '';
+  const pass2 = document.getElementById('login-pass2')?.value || '';
+  const errEl = document.getElementById('login-error');
+  const btn = document.getElementById('btn-login-submit');
+  if (errEl) errEl.textContent = '';
+
+  if (authScreenMode === 'setup') {
+    if (user.length < 2) { if (errEl) errEl.textContent = 'Usu\u00e1rio deve ter pelo menos 2 caracteres.'; return; }
+    if (pass.length < 6) { if (errEl) errEl.textContent = 'A senha deve ter pelo menos 6 caracteres.'; return; }
+    if (pass !== pass2) { if (errEl) errEl.textContent = 'As senhas n\u00e3o conferem.'; return; }
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const endpoint = authScreenMode === 'setup' ? '/api/auth/setup' : '/api/auth/login';
+    const res = await apiFetch(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ username: user, password: pass })
+    });
+    setAuthToken(res.data?.token || '');
+    document.getElementById('login-pass').value = '';
+    if (document.getElementById('login-pass2')) document.getElementById('login-pass2').value = '';
+    state.auth = {
+      auth_enabled: true,
+      authenticated: true,
+      username: res.data?.username || user,
+      source: authScreenMode === 'setup' ? 'db' : 'login'
+    };
+    renderAuthSettings();
+    hideLoginScreen();
+    await refreshAll();
+    initRealtimeEvents();
+    toast(authScreenMode === 'setup' ? 'Acesso criado e ativado com sucesso!' : `Bem-vindo, ${state.auth.username}!`);
+  } catch (err) {
+    if (errEl) errEl.textContent = err.message || 'Usu\u00e1rio ou senha inv\u00e1lidos.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function applyLoginApiBase() {
+  const val = (document.getElementById('login-api-base')?.value || '').trim().replace(/\/+$/, '');
+  if (val) localStorage.setItem('finance_api_base', val);
+  else localStorage.removeItem('finance_api_base');
+  const settingsInput = document.getElementById('api-base-input');
+  if (settingsInput) settingsInput.value = val;
+  toast('Servidor atualizado. Verificando conex\u00e3o...', 'info');
+  await checkAuthAndBoot();
+}
+
+async function submitAuthSetup() {
+  const user = (document.getElementById('setup-user')?.value || '').trim();
+  const p1 = document.getElementById('setup-pass')?.value || '';
+  const p2 = document.getElementById('setup-pass2')?.value || '';
+  if (user.length < 2) return toast('Usu\u00e1rio deve ter pelo menos 2 caracteres', 'error');
+  if (p1.length < 6) return toast('A senha deve ter pelo menos 6 caracteres', 'error');
+  if (p1 !== p2) return toast('As senhas n\u00e3o conferem', 'error');
+
+  try {
+    const res = await apiFetch('/api/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify({ username: user, password: p1 })
+    });
+    setAuthToken(res.data?.token || '');
+    document.getElementById('setup-pass').value = '';
+    document.getElementById('setup-pass2').value = '';
+    state.auth = { auth_enabled: true, authenticated: true, username: res.data?.username || user, source: 'db' };
+    renderAuthSettings();
+    initRealtimeEvents();
+    toast('Login ativado com sucesso! Suas rotas agora est\u00e3o protegidas.');
+  } catch (err) {
+    toast(err.message || 'Erro ao ativar login', 'error');
+  }
+}
+
+function toggleChangePassForm() {
+  const f = document.getElementById('change-pass-form');
+  if (f) f.style.display = f.style.display === 'none' ? 'block' : 'none';
+}
+
+async function submitChangePassword() {
+  const cur = document.getElementById('cp-current')?.value || '';
+  const n1 = document.getElementById('cp-new')?.value || '';
+  const n2 = document.getElementById('cp-new2')?.value || '';
+  if (n1.length < 6) return toast('A nova senha deve ter pelo menos 6 caracteres', 'error');
+  if (n1 !== n2) return toast('A confirma\u00e7\u00e3o da nova senha n\u00e3o confere', 'error');
+
+  try {
+    const res = await apiFetch('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: cur, new_password: n1 })
+    });
+    setAuthToken(res.data?.token || '');
+    document.getElementById('cp-current').value = '';
+    document.getElementById('cp-new').value = '';
+    document.getElementById('cp-new2').value = '';
+    toggleChangePassForm();
+    initRealtimeEvents();
+    toast('Senha alterada! Outros dispositivos foram desconectados.');
+  } catch (err) {
+    toast(err.message || 'Erro ao alterar senha', 'error');
+  }
+}
+
+function logout() {
+  setAuthToken('');
+  closeRealtimeEvents();
+  state.auth.authenticated = false;
+  showLoginScreen('');
+  toast('Voc\u00ea saiu da conta.', 'info');
+}
+
+function logoutAllDevices() {
+  confirmDel('Encerrar sess\u00e3o em todos os celulares e navegadores conectados?', async () => {
+    try {
+      await apiFetch('/api/auth/logout-all', { method: 'POST' });
+    } catch {}
+    logout();
+  });
+}
+
 /* ---- Initial Load & Refresh ---- */
 async function load() {
   initPwa();
@@ -360,8 +604,7 @@ async function load() {
   const apiInput = document.getElementById('api-base-input');
   if (apiInput) apiInput.value = localStorage.getItem('finance_api_base') || '';
 
-  await refreshAll();
-  initRealtimeEvents();
+  await checkAuthAndBoot();
 }
 
 async function fetchInsightsForSelectedMonth() {
@@ -1408,9 +1651,18 @@ async function exportData() {
   }
 }
 
-function exportCSV() {
-  window.location.href = `${getApiBase()}/api/export-csv`;
-  toast('CSV exportado!');
+async function exportCSV() {
+  try {
+    const csvText = await apiFetch('/api/export-csv');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'finance_' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+    toast('CSV exportado!');
+  } catch (err) {
+    toast('Erro ao exportar CSV: ' + err.message, 'error');
+  }
 }
 
 function clearAll() {

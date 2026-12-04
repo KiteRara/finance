@@ -39,6 +39,9 @@
         <span>Sincronizar</span>
       </button>
       <button class="btn-primary" onclick="openPluggyConnect()">Conectar banco</button>
+      <button class="btn-icon" id="btn-logout-top" style="display:none" onclick="logout()" title="Sair da conta" aria-label="Sair">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
     </div>
   </div>
 </header>
@@ -358,7 +361,45 @@
 <div class="page" id="pg-settings">
 <div class="container">
   <h1>Ajustes</h1>
-  <p class="subtitle">Aplicativo móvel, conexão com servidor e integração Pluggy</p>
+  <p class="subtitle">Segurança, aplicativo móvel, conexão com servidor e integração Pluggy</p>
+
+  <!-- Security & Login Card -->
+  <div class="card-panel settings-card">
+    <div class="section-head">
+      <h2>Segurança &amp; Login</h2>
+      <span class="status-pill status-warn" id="auth-status-pill">Sem senha</span>
+    </div>
+    <p class="subtitle" id="auth-settings-desc">Ative um usuário e senha para acessar suas finanças pelo celular com segurança.</p>
+
+    <div id="auth-setup-box" style="display:none">
+      <div class="auth-inline-grid">
+        <label>Usuário <input id="setup-user" value="admin" autocomplete="username"></label>
+        <label>Senha (mín. 6 caracteres) <input id="setup-pass" type="password" placeholder="••••••" autocomplete="new-password"></label>
+        <label>Confirmar senha <input id="setup-pass2" type="password" placeholder="••••••" autocomplete="new-password"></label>
+      </div>
+      <div class="api-url-row" style="margin-top:10px">
+        <button class="btn-primary btn-sm" onclick="submitAuthSetup()">Ativar login com senha</button>
+      </div>
+    </div>
+
+    <div id="auth-manage-box" style="display:none">
+      <div class="api-url-row">
+        <button class="btn-ghost" onclick="toggleChangePassForm()">Alterar senha</button>
+        <button class="btn-ghost" onclick="logout()">Sair deste dispositivo</button>
+        <button class="btn-danger-outline" onclick="logoutAllDevices()">Encerrar todas as sessões</button>
+      </div>
+      <div id="change-pass-form" style="display:none;margin-top:12px">
+        <div class="auth-inline-grid">
+          <label>Senha atual <input id="cp-current" type="password" autocomplete="current-password"></label>
+          <label>Nova senha (mín. 6) <input id="cp-new" type="password" autocomplete="new-password"></label>
+          <label>Confirmar nova senha <input id="cp-new2" type="password" autocomplete="new-password"></label>
+        </div>
+        <div class="api-url-row" style="margin-top:10px">
+          <button class="btn-primary btn-sm" onclick="submitChangePassword()">Salvar nova senha</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div class="card-panel settings-card">
     <h2>Instalar no celular (PWA)</h2>
@@ -463,6 +504,39 @@
     <span>Ajustes</span>
   </button>
 </nav>
+
+<!-- FULLSCREEN MINIMALIST LOGIN / FIRST-TIME SETUP SCREEN -->
+<div class="auth-screen open" id="auth-screen" aria-hidden="false">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Finance</span>
+    </div>
+    <h2 id="auth-title">Entrar na sua conta</h2>
+    <p class="subtitle" id="auth-subtitle" style="margin-bottom:18px">Acesse suas contas, faturas e insights em tempo real.</p>
+    <form id="login-form" onsubmit="submitAuthForm(event)">
+      <label>Usuário
+        <input id="login-user" type="text" placeholder="admin" autocomplete="username" required>
+      </label>
+      <label style="margin-top:10px">Senha
+        <input id="login-pass" type="password" placeholder="••••••" autocomplete="current-password" required>
+      </label>
+      <label id="login-pass2-wrap" style="margin-top:10px;display:none">Confirmar senha
+        <input id="login-pass2" type="password" placeholder="••••••" autocomplete="new-password">
+      </label>
+      <div class="auth-error" id="login-error"></div>
+      <button type="submit" class="btn-primary auth-submit" id="btn-login-submit">Entrar</button>
+    </form>
+
+    <details class="auth-server-details">
+      <summary>Configurar URL do servidor (APK / acesso remoto)</summary>
+      <div class="api-url-row" style="margin-top:8px">
+        <input id="login-api-base" placeholder="http://192.168.x.x:8000 ou https://seu-dominio">
+        <button type="button" class="btn-ghost btn-sm" onclick="applyLoginApiBase()">Aplicar</button>
+      </div>
+    </details>
+  </div>
+</div>
 
 <div id="toast-c" class="toast-container"></div>
 

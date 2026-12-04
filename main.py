@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,9 +18,17 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, field_validator
 
+from auth import (
+    DEFAULT_TOKEN_TTL_DAYS,
+    LoginRateLimiter,
+    create_access_token,
+    hash_password,
+    verify_access_token,
+    verify_password,
+)
 from insights_engine import compute_insights, normalize_merchant_name
 from pluggy_client import (
     PluggyAPIError,
@@ -39,9 +48,39 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WWW_DIR = os.path.join(BASE_DIR, "www")
 DB = os.getenv("FINANCE_DB_PATH", os.path.join(BASE_DIR, "finance.db"))
 
-app = FastAPI(title="Finance API", version="2.0.0")
+app = FastAPI(title="Finance API", version="2.1.0")
 
-# Allow Web + Capacitor (capacitor://localhost, http://localhost, https://localhost, etc.)
+login_limiter = LoginRateLimiter(max_attempts=10, window_seconds=300)
+
+PUBLIC_API_PATHS = {
+    "/api/health",
+    "/api/auth/status",
+    "/api/auth/login",
+    "/api/auth/setup",
+    "/api/pluggy/webhook",
+}
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    path = request.url.path
+    if request.method == "OPTIONS" or not path.startswith("/api/") or path in PUBLIC_API_PATHS:
+        return await call_next(request)
+
+    cfg = _get_auth_config()
+    if cfg["enabled"]:
+        token = _extract_token_from_request(request)
+        payload = verify_access_token(token, _get_auth_secret(), expected_version=_get_token_version())
+        if not payload:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Autentica\u00e7\u00e3o necess\u00e1ria. Fa\u00e7a login para continuar."},
+            )
+        request.state.user = payload.get("sub")
+    return await call_next(request)
+
+
+# Allow Web + Capacitor (added AFTER auth_middleware so CORS wraps 401s & handles OPTIONS preflight)
 _cors_env = os.getenv("CORS_ORIGINS", "*").strip()
 _allow_origins = ["*"] if _cors_env == "*" else [o.strip() for o in _cors_env.split(",") if o.strip()]
 app.add_middleware(
@@ -278,10 +317,112 @@ def init_db() -> None:
                 FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
             )"""
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_users (
+                username TEXT PRIMARY KEY,
+                password_hash TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
         conn.commit()
 
 
 init_db()
+
+
+# ---------- Authentication Helpers ----------
+
+
+def _get_auth_secret() -> str:
+    env_secret = os.getenv("APP_SECRET_KEY", "").strip()
+    if env_secret:
+        return env_secret
+    with get_db() as conn:
+        row = conn.execute("SELECT value FROM app_meta WHERE key = 'auth_secret'").fetchone()
+        if row and row["value"]:
+            return row["value"]
+        generated = secrets.token_hex(32)
+        conn.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('auth_secret', ?)", (generated,))
+        conn.commit()
+        return generated
+
+
+def _get_token_version() -> int:
+    with get_db() as conn:
+        row = conn.execute("SELECT value FROM app_meta WHERE key = 'token_version'").fetchone()
+        if row and row["value"]:
+            try:
+                return int(row["value"])
+            except ValueError:
+                return 1
+    return 1
+
+
+def _bump_token_version() -> int:
+    new_ver = _get_token_version() + 1
+    with get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('token_version', ?)", (str(new_ver),))
+        conn.commit()
+    return new_ver
+
+
+def _get_token_ttl_days() -> int:
+    try:
+        return max(1, int(os.getenv("APP_TOKEN_EXPIRE_DAYS", str(DEFAULT_TOKEN_TTL_DAYS))))
+    except ValueError:
+        return DEFAULT_TOKEN_TTL_DAYS
+
+
+def _get_auth_config() -> dict[str, Any]:
+    with get_db() as conn:
+        row = conn.execute("SELECT username, password_hash FROM auth_users ORDER BY created_at ASC LIMIT 1").fetchone()
+    if row:
+        return {
+            "enabled": True,
+            "source": "db",
+            "username": row["username"],
+            "secret_or_hash": row["password_hash"],
+        }
+
+    env_pass = os.getenv("APP_PASSWORD_HASH", "").strip() or os.getenv("APP_PASSWORD", "").strip()
+    if env_pass:
+        env_user = os.getenv("APP_USERNAME", "admin").strip() or "admin"
+        return {
+            "enabled": True,
+            "source": "env",
+            "username": env_user,
+            "secret_or_hash": env_pass,
+        }
+
+    return {"enabled": False, "source": None, "username": None, "secret_or_hash": None}
+
+
+def _extract_token_from_request(request: Request) -> str | None:
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    # EventSource (SSE) cannot send custom headers, so allow ?token= on /api/events
+    if request.url.path == "/api/events":
+        q_tok = request.query_params.get("token", "").strip()
+        if q_tok:
+            return q_tok
+    return None
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    if fwd:
+        return fwd
+    return request.client.host if request.client else "unknown"
 
 
 # ---------- Validation & Models ----------
@@ -432,6 +573,22 @@ class ImportJsonPayload(BaseModel):
     transactions: list[dict[str, Any]] = []
     recurring: list[dict[str, Any]] = []
     budgets: dict[str, float] = {}
+
+
+class AuthLoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class AuthSetupRequest(BaseModel):
+    username: str
+    password: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+    new_username: str | None = None
 
 
 # ---------- Pluggy Synchronization Logic ----------
@@ -860,7 +1017,134 @@ def get_insights(month: str | None = Query(default=None)):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "pluggy_configured": pluggy.is_configured}
+    cfg = _get_auth_config()
+    return {
+        "status": "ok",
+        "pluggy_configured": pluggy.is_configured,
+        "auth_enabled": cfg["enabled"],
+    }
+
+
+# ---------- Authentication Endpoints ----------
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    cfg = _get_auth_config()
+    if not cfg["enabled"]:
+        return {
+            "data": {
+                "auth_enabled": False,
+                "source": None,
+                "authenticated": True,
+                "username": None,
+            }
+        }
+
+    token = _extract_token_from_request(request)
+    payload = verify_access_token(token, _get_auth_secret(), expected_version=_get_token_version())
+    return {
+        "data": {
+            "auth_enabled": True,
+            "source": cfg["source"],
+            "authenticated": payload is not None,
+            "username": payload.get("sub") if payload else None,
+        }
+    }
+
+
+@app.post("/api/auth/setup")
+def auth_setup(body: AuthSetupRequest):
+    cfg = _get_auth_config()
+    if cfg["enabled"]:
+        raise HTTPException(409, "A autentica\u00e7\u00e3o j\u00e1 est\u00e1 configurada. Fa\u00e7a login para alterar a senha.")
+
+    username = body.username.strip()
+    if len(username) < 2 or len(username) > 64:
+        raise HTTPException(400, "Usu\u00e1rio deve ter entre 2 e 64 caracteres.")
+    if len(body.password) < 6:
+        raise HTTPException(400, "A senha deve ter pelo menos 6 caracteres.")
+
+    pw_hash = hash_password(body.password)
+    with get_db() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO auth_users (username, password_hash, updated_at) VALUES (?, ?, ?)",
+            (username, pw_hash, _utc_now_iso()),
+        )
+        conn.commit()
+
+    token = create_access_token(
+        username,
+        _get_auth_secret(),
+        token_version=_get_token_version(),
+        ttl_days=_get_token_ttl_days(),
+    )
+    return {"data": {"token": token, "username": username}}
+
+
+@app.post("/api/auth/login")
+def auth_login(body: AuthLoginRequest, request: Request):
+    cfg = _get_auth_config()
+    if not cfg["enabled"]:
+        raise HTTPException(400, "Login ainda n\u00e3o configurado. Crie sua senha primeiro.")
+
+    ip = _client_ip(request)
+    if login_limiter.is_blocked(ip):
+        raise HTTPException(429, "Muitas tentativas incorretas. Aguarde 5 minutos e tente novamente.")
+
+    user_ok = body.username.strip().lower() == str(cfg["username"]).strip().lower()
+    pass_ok = verify_password(body.password, str(cfg["secret_or_hash"]))
+    if not (user_ok and pass_ok):
+        login_limiter.record_failure(ip)
+        raise HTTPException(401, "Usu\u00e1rio ou senha inv\u00e1lidos.")
+
+    login_limiter.reset(ip)
+    token = create_access_token(
+        str(cfg["username"]),
+        _get_auth_secret(),
+        token_version=_get_token_version(),
+        ttl_days=_get_token_ttl_days(),
+    )
+    return {"data": {"token": token, "username": cfg["username"]}}
+
+
+@app.post("/api/auth/change-password")
+def auth_change_password(body: ChangePasswordRequest):
+    cfg = _get_auth_config()
+    if not cfg["enabled"]:
+        raise HTTPException(400, "Login ainda n\u00e3o configurado.")
+    if not verify_password(body.current_password, str(cfg["secret_or_hash"])):
+        raise HTTPException(401, "Senha atual incorreta.")
+    if len(body.new_password) < 6:
+        raise HTTPException(400, "A nova senha deve ter pelo menos 6 caracteres.")
+
+    target_user = (body.new_username or cfg["username"] or "admin").strip()
+    if len(target_user) < 2 or len(target_user) > 64:
+        raise HTTPException(400, "Usu\u00e1rio deve ter entre 2 e 64 caracteres.")
+
+    pw_hash = hash_password(body.new_password)
+    with get_db() as conn:
+        conn.execute("DELETE FROM auth_users")
+        conn.execute(
+            "INSERT INTO auth_users (username, password_hash, updated_at) VALUES (?, ?, ?)",
+            (target_user, pw_hash, _utc_now_iso()),
+        )
+        conn.commit()
+
+    new_ver = _bump_token_version()
+    token = create_access_token(
+        target_user,
+        _get_auth_secret(),
+        token_version=new_ver,
+        ttl_days=_get_token_ttl_days(),
+    )
+    return {"data": {"token": token, "username": target_user}}
+
+
+@app.post("/api/auth/logout-all")
+def auth_logout_all():
+    _bump_token_version()
+    return {"data": "ok"}
 
 
 # ---------- Real-Time Events (SSE) ----------

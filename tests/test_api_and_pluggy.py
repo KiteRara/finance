@@ -23,6 +23,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("PLUGGY_CLIENT_ID", "")
     monkeypatch.setenv("PLUGGY_CLIENT_SECRET", "")
     monkeypatch.setenv("PLUGGY_WEBHOOK_SECRET", "")
+    monkeypatch.setenv("APP_PASSWORD", "")
+    monkeypatch.setenv("APP_PASSWORD_HASH", "")
+    monkeypatch.setenv("APP_USERNAME", "admin")
+    monkeypatch.setenv("APP_SECRET_KEY", "")
 
     import main as main_mod
 
@@ -529,6 +533,88 @@ def test_real_world_installments_one_offs_and_internal_transfers_regression():
     # Naive projection on day 3 would be (68.91+83.04+675+55.90+90)/3*31 = R$ 10.052!
     # Realistic projection must be well below R$ 3.000!
     assert ins["projection"]["projected_expenses"] < 2500.0
+
+
+def test_auth_setup_login_protection_password_change_and_logout_all(client):
+    tc, _ = client
+
+    # Initially open when no password is configured
+    st0 = tc.get("/api/auth/status").json()["data"]
+    assert st0["auth_enabled"] is False
+    assert tc.get("/api/transactions").status_code == 200
+
+    # Setup owner account
+    setup = tc.post("/api/auth/setup", json={"username": "kiterara", "password": "SuperSecret123"})
+    assert setup.status_code == 200
+    token1 = setup.json()["data"]["token"]
+    assert token1
+
+    # Second setup must be rejected with 409
+    assert tc.post("/api/auth/setup", json={"username": "hacker", "password": "Password123"}).status_code == 409
+
+    # Protected routes MUST return 401 without token
+    assert tc.get("/api/transactions").status_code == 401
+    assert tc.get("/api/accounts").status_code == 401
+    assert tc.get("/api/insights").status_code == 401
+
+    # Public routes & webhook remain reachable without Bearer token
+    assert tc.get("/").status_code == 200
+    assert tc.get("/api/health").json()["auth_enabled"] is True
+    assert tc.post("/api/pluggy/webhook", json={"event": "item/updated"}).status_code == 200
+
+    # Protected routes succeed with Bearer token
+    h1 = {"Authorization": f"Bearer {token1}"}
+    assert tc.get("/api/transactions", headers=h1).status_code == 200
+    assert tc.get("/api/insights", headers=h1).status_code == 200
+
+    # Wrong password -> 401; right password -> 200
+    assert tc.post("/api/auth/login", json={"username": "kiterara", "password": "wrong"}).status_code == 401
+    login_ok = tc.post("/api/auth/login", json={"username": "kiterara", "password": "SuperSecret123"})
+    assert login_ok.status_code == 200
+
+    # Change password rotates token_version -> old token invalidated immediately!
+    cp = tc.post(
+        "/api/auth/change-password",
+        headers=h1,
+        json={"current_password": "SuperSecret123", "new_password": "NewStrongPassword456"},
+    )
+    assert cp.status_code == 200
+    token2 = cp.json()["data"]["token"]
+    assert tc.get("/api/transactions", headers=h1).status_code == 401
+    assert tc.get("/api/transactions", headers={"Authorization": f"Bearer {token2}"}).status_code == 200
+
+    # Logout all devices invalidates token2
+    assert tc.post("/api/auth/logout-all", headers={"Authorization": f"Bearer {token2}"}).status_code == 200
+    assert tc.get("/api/transactions", headers={"Authorization": f"Bearer {token2}"}).status_code == 401
+
+
+def test_auth_env_credentials_and_rate_limiting(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCE_DB_PATH", str(tmp_path / "env_auth.db"))
+    monkeypatch.setenv("APP_USERNAME", "dono")
+    monkeypatch.setenv("APP_PASSWORD", "MinhaSenhaForte!")
+    monkeypatch.setenv("APP_SECRET_KEY", "test-signing-key-1234567890")
+
+    import main as main_mod
+
+    importlib.reload(main_mod)
+    tc = TestClient(main_mod.app)
+
+    assert tc.get("/api/transactions").status_code == 401
+
+    # 10 failed login attempts trigger rate limit (429)
+    for _ in range(10):
+        r = tc.post("/api/auth/login", json={"username": "dono", "password": "bad"})
+        assert r.status_code == 401
+    r_blocked = tc.post("/api/auth/login", json={"username": "dono", "password": "MinhaSenhaForte!"})
+    assert r_blocked.status_code == 429
+
+    # Reset limiter and verify valid env login works
+    main_mod.login_limiter.reset("testclient")
+    ok = tc.post("/api/auth/login", json={"username": "dono", "password": "MinhaSenhaForte!"})
+    assert ok.status_code == 200
+    tok = ok.json()["data"]["token"]
+    assert tc.get("/api/transactions", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+
 
 
 

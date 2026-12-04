@@ -10,7 +10,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py pluggy_client.py insights_engine.py ./
+COPY main.py pluggy_client.py insights_engine.py auth.py ./
 COPY www ./www
 
 RUN mkdir -p /app/data && useradd -m appuser && chown -R appuser:appuser /app
