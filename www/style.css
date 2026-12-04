@@ -1716,7 +1716,36 @@ select:focus {
   gap: 10px;
   font-weight: 600;
   font-size: 0.95rem;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+}
+
+.auth-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+  margin-bottom: 16px;
+}
+
+.auth-mode-tabs button {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 0.79rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+
+.auth-mode-tabs button.on {
+  background: var(--surface-hover);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .auth-card h2 {

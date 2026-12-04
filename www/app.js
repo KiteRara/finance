@@ -75,12 +75,17 @@ function setAuthToken(token) {
   else localStorage.removeItem('finance_auth_token');
 }
 
+function isNativeCapacitor() {
+  return Boolean(
+    window.Capacitor?.isNativePlatform?.() ||
+    window.location.protocol === 'capacitor:' ||
+    window.location.protocol === 'file:'
+  );
+}
+
 function getApiBase() {
   const saved = (localStorage.getItem('finance_api_base') || '').trim().replace(/\/+$/, '');
   if (saved) return saved;
-  if (window.location.protocol === 'capacitor:' || window.location.protocol === 'file:') {
-    return 'http://10.0.2.2:8000';
-  }
   return '';
 }
 
@@ -369,7 +374,11 @@ function filterByAccount(accountId) {
 /* ---- Authentication UI & Flows ---- */
 let authScreenMode = 'login'; // 'login' | 'setup'
 
-function showLoginScreen(errorMsg = '', mode = 'login') {
+function setAuthMode(mode) {
+  showLoginScreen('', mode);
+}
+
+function showLoginScreen(errorMsg = '', mode = 'login', openServerConfig = false) {
   authScreenMode = mode;
   const scr = document.getElementById('auth-screen');
   const titleEl = document.getElementById('auth-title');
@@ -380,10 +389,16 @@ function showLoginScreen(errorMsg = '', mode = 'login') {
   const btn = document.getElementById('btn-login-submit');
   const errEl = document.getElementById('login-error');
   const apiIn = document.getElementById('login-api-base');
+  const tabLogin = document.getElementById('tab-auth-login');
+  const tabSetup = document.getElementById('tab-auth-setup');
+  const srvDetails = document.getElementById('auth-server-details');
+
+  if (tabLogin) tabLogin.classList.toggle('on', mode === 'login');
+  if (tabSetup) tabSetup.classList.toggle('on', mode === 'setup');
 
   if (mode === 'setup') {
-    if (titleEl) titleEl.textContent = 'Criar usuário e senha';
-    if (subEl) subEl.textContent = 'Primeiro acesso: defina seu login pessoal para proteger suas finanças no PC e no celular.';
+    if (titleEl) titleEl.textContent = 'Criar usu\u00e1rio e senha';
+    if (subEl) subEl.textContent = 'Primeiro acesso: defina seu login pessoal para proteger suas finan\u00e7as.';
     if (pass2Wrap) pass2Wrap.style.display = 'flex';
     if (pass2In) pass2In.required = true;
     if (userIn && !userIn.value) userIn.value = 'admin';
@@ -397,6 +412,9 @@ function showLoginScreen(errorMsg = '', mode = 'login') {
   }
 
   if (apiIn) apiIn.value = localStorage.getItem('finance_api_base') || '';
+  if (srvDetails && (openServerConfig || (isNativeCapacitor() && !getApiBase()))) {
+    srvDetails.open = true;
+  }
   if (errEl) errEl.textContent = errorMsg || '';
   if (scr) {
     scr.classList.add('open');
@@ -437,9 +455,16 @@ function renderAuthSettings() {
 }
 
 async function checkAuthAndBoot() {
+  if (isNativeCapacitor() && !getApiBase()) {
+    showLoginScreen('Informe a URL do seu servidor abaixo (ex.: http://192.168.x.x:8000) e toque em Aplicar.', 'login', true);
+    return false;
+  }
   try {
     const res = await apiFetch('/api/auth/status');
-    state.auth = res.data || state.auth;
+    if (!res || typeof res !== 'object' || !res.data || typeof res.data.auth_enabled !== 'boolean') {
+      throw new Error('Resposta inv\u00e1lida do servidor. Verifique a URL configurada abaixo.');
+    }
+    state.auth = res.data;
     renderAuthSettings();
     if (!state.auth.auth_enabled) {
       showLoginScreen('', 'setup');
@@ -455,7 +480,11 @@ async function checkAuthAndBoot() {
     return true;
   } catch (err) {
     console.error('Auth status check failed:', err);
-    showLoginScreen('N\u00e3o foi poss\u00edvel conectar ao servidor. Verifique a URL abaixo.', 'login');
+    showLoginScreen(
+      'N\u00e3o foi poss\u00edvel conectar ao servidor. Verifique a URL abaixo e clique em Aplicar.',
+      'login',
+      true
+    );
     return false;
   }
 }

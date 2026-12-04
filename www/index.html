@@ -512,6 +512,10 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <span>Finance</span>
     </div>
+    <div class="auth-mode-tabs" role="tablist">
+      <button type="button" class="on" id="tab-auth-login" onclick="setAuthMode('login')">Entrar</button>
+      <button type="button" id="tab-auth-setup" onclick="setAuthMode('setup')">Criar acesso</button>
+    </div>
     <h2 id="auth-title">Entrar na sua conta</h2>
     <p class="subtitle" id="auth-subtitle" style="margin-bottom:18px">Acesse suas contas, faturas e insights em tempo real.</p>
     <form id="login-form" onsubmit="submitAuthForm(event)">
@@ -528,8 +532,8 @@
       <button type="submit" class="btn-primary auth-submit" id="btn-login-submit">Entrar</button>
     </form>
 
-    <details class="auth-server-details">
-      <summary>Configurar URL do servidor (APK / acesso remoto)</summary>
+    <details class="auth-server-details" id="auth-server-details">
+      <summary>URL do servidor (APK / acesso remoto)</summary>
       <div class="api-url-row" style="margin-top:8px">
         <input id="login-api-base" placeholder="http://192.168.x.x:8000 ou https://seu-dominio">
         <button type="button" class="btn-ghost btn-sm" onclick="applyLoginApiBase()">Aplicar</button>
