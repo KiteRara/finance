@@ -1,0 +1,34 @@
+services:
+  finance:
+    build: .
+    container_name: finance-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - FINANCE_DB_PATH=/app/data/finance.db
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  # Descomente abaixo ao hospedar em Oracle Cloud / AWS com um dominio proprio
+  # (ex.: DuckDNS gratuito + Caddy gera HTTPS automatico via Let's Encrypt)
+  #
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: finance-caddy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - finance
+
+# volumes:
+#   caddy_data:
+#   caddy_config:

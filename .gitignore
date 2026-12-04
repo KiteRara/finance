@@ -7,8 +7,19 @@ android/.idea/
 # Node
 node_modules/
 
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets & local config
+.env
+
 # DB
 *.db
+*.db-wal
+*.db-shm
 
 # IDE
 .vscode/

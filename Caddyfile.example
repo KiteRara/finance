@@ -1,0 +1,18 @@
+# Copie para "Caddyfile" na sua VM (Oracle Cloud Free Tier / AWS EC2)
+# Substitua "seu-subdominio.duckdns.org" pelo seu dominio (DuckDNS e gratuito!)
+# Para gerar o hash da senha: docker run --rm caddy:2-alpine caddy hash-password --plaintext "SUA_SENHA_FORTE"
+
+seu-subdominio.duckdns.org {
+    # Webhook da Pluggy precisa ficar acessivel sem Basic Auth (protegido via PLUGGY_WEBHOOK_SECRET HMAC)
+    handle /api/pluggy/webhook {
+        reverse_proxy finance:8000
+    }
+
+    # Protege todo o restante do app (interface + API) com usuario e senha sobre HTTPS
+    handle {
+        basic_auth {
+            admin $2a$14$SUBSTITUA_PELO_HASH_GERADO_PELO_CADDY
+        }
+        reverse_proxy finance:8000
+    }
+}

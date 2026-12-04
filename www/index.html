@@ -2,58 +2,311 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Finance">
 <title>Finance</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
+<!-- Desktop Top Nav -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Finance</span>
+      <span class="live-badge" id="live-badge" title="Sincronização em tempo real">Offline</span>
+    </div>
+    <nav class="topnav" role="tablist">
+      <button class="on" data-tab="overview" onclick="goTab('overview')">Geral</button>
+      <button data-tab="accounts" onclick="goTab('accounts')">Contas</button>
+      <button data-tab="analysis" onclick="goTab('analysis')">Insights</button>
+      <button data-tab="budgets" onclick="goTab('budgets')">Orçamentos</button>
+      <button data-tab="settings" onclick="goTab('settings')">Ajustes</button>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn-ghost" id="btn-sync-top" onclick="syncAllItems(true)" title="Sincronizar bancos">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        <span>Sincronizar</span>
+      </button>
+      <button class="btn-primary" onclick="openPluggyConnect()">Conectar banco</button>
+    </div>
+  </div>
+</header>
+
 <!-- PAGE: Overview -->
 <div class="page on" id="pg-overview">
 <div class="container">
-  <h1>💳 Finance</h1>
-  <div class="month-filter">
-    <span style="font-size:0.9rem">📅</span> <select id="month-sel"><option value="all">Todos</option></select>
+  <div class="page-header mobile-only">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Finance</h1>
+    </div>
+    <div class="header-actions">
+      <button class="btn-icon" onclick="syncAllItems(true)" aria-label="Sincronizar" title="Sincronizar">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+      </button>
+      <button class="btn-primary btn-sm" onclick="openPluggyConnect()">+ Banco</button>
+    </div>
   </div>
+
+  <!-- Onboarding Banner -->
+  <div class="onboarding-card" id="overview-onboarding" style="display:none">
+    <div>
+      <h2>Conecte seus bancos</h2>
+      <p>Sincronize contas e cartões em tempo real via Open Finance para acompanhar projeções, parcelamentos e oportunidades de economia.</p>
+    </div>
+    <button class="btn-primary" onclick="openPluggyConnect()">Conectar banco</button>
+  </div>
+
+  <!-- Connected Banks Quick Strip -->
+  <div class="bank-strip" id="overview-bank-strip" style="display:none">
+    <div class="bank-strip-metrics">
+      <div class="bank-strip-item">
+        <small>Contas</small>
+        <strong class="green" id="ov-bank-bal">R$ 0,00</strong>
+      </div>
+      <div class="bank-strip-item">
+        <small>Fatura</small>
+        <strong class="amber" id="ov-cc-used">R$ 0,00</strong>
+      </div>
+      <div class="bank-strip-item">
+        <small>Limite livre</small>
+        <strong class="muted-strong" id="ov-cc-avail">R$ 0,00</strong>
+      </div>
+      <div class="bank-strip-item">
+        <small>Patrimônio</small>
+        <strong class="white" id="ov-net-worth">R$ 0,00</strong>
+      </div>
+    </div>
+    <button class="btn-link" onclick="goTab('accounts')">Detalhes →</button>
+  </div>
+
+  <!-- Filters bar -->
+  <div class="filters-bar">
+    <div class="filter-chip">
+      <svg class="ico ico-muted" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+      <select id="month-sel"><option value="all">Todos os meses</option></select>
+    </div>
+    <div class="filter-chip">
+      <svg class="ico ico-muted" viewBox="0 0 24 24"><path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/></svg>
+      <select id="account-sel"><option value="all">Todas as contas</option></select>
+    </div>
+    <div class="filter-chip filter-search">
+      <svg class="ico ico-muted" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="tx-search" type="search" placeholder="Buscar estabelecimento ou categoria..." autocomplete="off">
+    </div>
+  </div>
+
+  <!-- Period Balance Cards -->
   <div class="balance">
     <div class="card"><small>Receitas</small><div class="value green" id="v-ine">R$ 0,00</div></div>
     <div class="card"><small>Despesas</small><div class="value red" id="v-exp">R$ 0,00</div></div>
-    <div class="card"><small>Saldo</small><div class="value white" id="v-bal">R$ 0,00</div></div>
+    <div class="card"><small id="lbl-bal">Saldo do mês</small><div class="value white" id="v-bal">R$ 0,00</div></div>
   </div>
-  <div class="form-row">
-    <div class="fld"><label>Tipo <select id="f-type" onchange="fillCats('f')"><option value="receita">Receita</option><option value="expense">Despesa</option></select></label></div>
-    <div class="fld"><label>Categoria <select id="f-cat"></select></label></div>
-    <div class="row2">
-      <div class="fld"><label>Descrição <input id="f-desc" placeholder="ex: Salário"></label></div>
-      <div class="fld"><label>Valor <input id="f-amount" inputmode="numeric" placeholder="0,00" class="money-input"></label></div>
+
+  <!-- Projection & Health Score -->
+  <div class="projection-card card-panel" id="projection-card">
+    <div class="section-head">
+      <div>
+        <h2>Projeção de fechamento</h2>
+        <span class="meta-text" id="proj-subtitle">Calculando ritmo do mês...</span>
+      </div>
+      <div class="health-badge" id="health-badge">Saúde --</div>
     </div>
-    <div class="fld"><label>Data <input id="f-date" type="date"></label></div>
-    <div class="fld"><label class="checkbox-label"><input type="checkbox" id="f-recurring"> Recorrente</label></div>
-    <button class="btn-add" onclick="addTx()">Adicionar</button>
+    <div class="projection-grid">
+      <div class="proj-metric">
+        <small>Despesas projetadas</small>
+        <strong id="proj-exp">R$ 0,00</strong>
+        <span class="meta-text" id="proj-vs-avg"></span>
+      </div>
+      <div class="proj-metric">
+        <small>Saldo projetado</small>
+        <strong id="proj-bal">R$ 0,00</strong>
+        <span class="meta-text" id="proj-savings"></span>
+      </div>
+      <div class="proj-metric">
+        <small>Ritmo variável diário</small>
+        <strong id="proj-daily">R$ 0,00/dia</strong>
+        <span class="meta-text" id="proj-safe-daily"></span>
+      </div>
+    </div>
+    <div class="proj-breakdown" id="proj-breakdown"></div>
+    <div class="month-progress-wrap">
+      <div class="month-progress-bar"><div class="month-progress-fill" id="proj-progress-fill" style="width:0%"></div></div>
+      <div class="month-progress-meta">
+        <span id="proj-days-left"></span>
+        <span id="proj-subs-pill"></span>
+      </div>
+    </div>
   </div>
-  <div class="chart-section">
-    <h2>Por categoria</h2><div class="bar-wrap" id="ch-cat"></div>
+
+  <!-- Top Suggestions Preview -->
+  <div class="card-panel section-gap">
+    <div class="section-head">
+      <h2>Insights &amp; alertas</h2>
+      <button class="btn-link" onclick="goTab('analysis')">Ver tudo →</button>
+    </div>
+    <div id="overview-suggestions" class="suggestions-list"></div>
   </div>
-  <div class="chart-section">
-    <h2>Por mês</h2><div class="bar-wrap" id="ch-mth"></div>
+
+  <!-- Overview Charts -->
+  <div class="charts-grid">
+    <div class="card-panel">
+      <h2>Por categoria</h2>
+      <div class="bar-wrap" id="ch-cat"></div>
+    </div>
+    <div class="card-panel">
+      <h2>Por mês</h2>
+      <div class="bar-wrap" id="ch-mth"></div>
+    </div>
   </div>
-  <div class="chart-section">
-    <h2>Transações</h2>
+
+  <!-- Transactions Table -->
+  <div class="card-panel section-gap">
+    <div class="section-head">
+      <h2>Extrato <span class="count-pill" id="tx-count">0</span></h2>
+      <span class="meta-text">Toque em editar para recategorizar</span>
+    </div>
     <div class="table-wrap">
-      <table><thead><tr><th>Tipo</th><th>Cat</th><th>Descrição</th><th>Valor</th><th>Data</th><th></th></tr></thead>
-      <tbody id="tx-list"></tbody></table>
+      <table>
+        <thead>
+          <tr>
+            <th>Tipo</th>
+            <th>Categoria</th>
+            <th>Estabelecimento</th>
+            <th>Conta</th>
+            <th class="num-col">Valor</th>
+            <th>Data</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tx-list"></tbody>
+      </table>
     </div>
   </div>
 </div>
 </div>
 
-<!-- PAGE: Analysis -->
+<!-- PAGE: Accounts & Credit Cards -->
+<div class="page" id="pg-accounts">
+<div class="container">
+  <div class="page-header">
+    <div>
+      <h1>Contas &amp; Cartões</h1>
+      <p class="subtitle">Saldos, limites e faturas sincronizados via Open Finance</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn-ghost" id="btn-sync-all" onclick="syncAllItems(true)">Sincronizar</button>
+      <button class="btn-primary" id="btn-connect-bank" onclick="openPluggyConnect()">Conectar banco</button>
+    </div>
+  </div>
+
+  <div class="alert-banner" id="pluggy-setup-alert" style="display:none">
+    <strong>Pluggy ainda não configurado no servidor</strong>
+    <p>Adicione <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code> no arquivo <code>.env</code> e reinicie o servidor FastAPI.</p>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <small>Saldo em Contas</small>
+      <div class="value green" id="acc-total-bank">R$ 0,00</div>
+    </div>
+    <div class="kpi-card">
+      <small>Fatura Atual</small>
+      <div class="value amber" id="acc-total-credit">R$ 0,00</div>
+    </div>
+    <div class="kpi-card">
+      <small>Limite Disponível</small>
+      <div class="value white" id="acc-credit-avail">R$ 0,00</div>
+    </div>
+    <div class="kpi-card">
+      <small>Patrimônio Líquido</small>
+      <div class="value white" id="acc-net-worth">R$ 0,00</div>
+    </div>
+  </div>
+
+  <section class="section-block">
+    <div class="section-head">
+      <h2>Instituições conectadas</h2>
+      <span class="meta-text" id="pluggy-last-sync"></span>
+    </div>
+    <div id="items-list" class="items-grid"></div>
+  </section>
+
+  <section class="section-block">
+    <h2>Contas bancárias</h2>
+    <div id="bank-accounts-grid" class="accounts-grid"></div>
+  </section>
+
+  <section class="section-block">
+    <h2>Cartões de crédito</h2>
+    <div id="credit-cards-grid" class="cards-grid"></div>
+  </section>
+</div>
+</div>
+
+<!-- PAGE: Insights & Analysis -->
 <div class="page" id="pg-analysis">
 <div class="container">
-  <h1>📊 Análise</h1>
+  <div class="page-header">
+    <div>
+      <h1>Insights &amp; Análise</h1>
+      <p class="subtitle">Parcelamentos, assinaturas, gastos pontuais e economia</p>
+    </div>
+    <span class="savings-pill" id="total-potential-savings" style="display:none"></span>
+  </div>
 
-  <div id="analysis-grid">
-    <div class="donut-wrap"><div id="donut-chart" class="donut-svg" style="position:relative"></div></div>
+  <div class="card-panel section-gap">
+    <h2>Sugestões de economia</h2>
+    <div id="analysis-suggestions" class="suggestions-list"></div>
+  </div>
+
+  <div class="analysis-layout section-gap">
+    <div class="analysis-card">
+      <div class="section-head">
+        <h3>Parcelamentos ativos</h3>
+        <span class="meta-text" id="inst-summary-meta"></span>
+      </div>
+      <div id="installments-list"></div>
+    </div>
+    <div class="analysis-card">
+      <div class="section-head">
+        <h3>Assinaturas &amp; contas fixas</h3>
+        <span class="meta-text" id="subs-summary-meta"></span>
+      </div>
+      <div id="subscriptions-list"></div>
+    </div>
+  </div>
+
+  <div class="analysis-layout section-gap">
+    <div class="analysis-card">
+      <div class="section-head">
+        <h3>Gastos pontuais</h3>
+        <span class="meta-text" id="oneoff-summary-meta">Contados 1x na projeção</span>
+      </div>
+      <div id="oneoff-list"></div>
+    </div>
+    <div class="analysis-card">
+      <div class="section-head">
+        <h3>Top estabelecimentos</h3>
+        <span class="meta-text">Maior concentração no mês</span>
+      </div>
+      <div id="top-merchants-list"></div>
+    </div>
+  </div>
+
+  <div id="analysis-grid" class="analysis-layout">
+    <div class="donut-wrap"><div id="donut-chart" style="position:relative"></div></div>
     <div class="donut-wrap"><div id="donut-receita" style="position:relative"></div></div>
     <div class="analysis-card" id="comparison-section"></div>
     <div class="analysis-card" id="trend-section"></div>
@@ -66,20 +319,37 @@
 <!-- PAGE: Budgets -->
 <div class="page" id="pg-budgets">
 <div class="container">
-  <h1>💰 Orçamentos & Recorrentes</h1>
-  <div class="budget-section">
-    <h2>Orçamentos mensais</h2>
+  <div class="page-header">
+    <div>
+      <h1>Orçamentos</h1>
+      <p class="subtitle">Limites mensais acompanhados automaticamente pelo Pluggy</p>
+    </div>
+    <button class="btn-primary btn-sm" onclick="showBudgetForm()">+ Novo limite</button>
+  </div>
+
+  <div class="card-panel section-gap">
     <div class="budget-input-row" id="budget-form" style="display:none">
       <select id="budget-cat"></select>
-      <input id="budget-amount-input" type="number" step="0.01" min="0" placeholder="Limite R$">
-      <button class="btn-add-budget" onclick="addBudget()">Definir</button>
+      <input id="budget-amount-input" inputmode="numeric" class="money-input" placeholder="Limite R$ 0,00">
+      <button class="btn-primary btn-sm" onclick="addBudget()">Salvar</button>
     </div>
-    <button class="btn-budget" onclick="showBudgetForm()" style="margin-bottom:12px">+ Novo orçamento</button>
     <div id="budgets-grid"></div>
   </div>
-  <div class="budget-section">
-    <h2>Transações recorrentes</h2>
-    <div id="recurring-grid"></div>
+
+  <div class="card-panel section-gap">
+    <div class="section-head">
+      <h2>Parcelamentos ativos</h2>
+      <span class="meta-text" id="budgets-inst-total"></span>
+    </div>
+    <div id="budgets-inst-grid"></div>
+  </div>
+
+  <div class="card-panel section-gap">
+    <div class="section-head">
+      <h2>Assinaturas &amp; contas fixas</h2>
+      <span class="meta-text" id="budgets-subs-total"></span>
+    </div>
+    <div id="budgets-subs-grid"></div>
   </div>
 </div>
 </div>
@@ -87,32 +357,73 @@
 <!-- PAGE: Settings -->
 <div class="page" id="pg-settings">
 <div class="container">
-  <h1>⚙️ Configurações</h1>
-  <div class="settings">
-    <button onclick="exportData()">💾 Exportar dados (JSON)</button>
-    <button onclick="document.getElementById('imp-file').click()">📂 Importar dados (JSON)</button>
-    <input type="file" id="imp-file" accept=".json" style="position:absolute;left:-9999px;width:0;height:0;opacity:0" onchange="importData(event)">
-    <button onclick="exportCSV()">📊 Exportar CSV</button>
-    <button onclick="document.getElementById('csv-file').click()">📊 Importar Extrato (CSV)</button>
-    <input type="file" id="csv-file" accept=".csv,.json,*/*" style="position:absolute;left:-9999px;width:0;height:0;opacity:0" onchange="importCSV(event)">
-    <button class="danger" onclick="clearAll()">🗑 Limpar tudo</button>
+  <h1>Ajustes</h1>
+  <p class="subtitle">Aplicativo móvel, conexão com servidor e integração Pluggy</p>
+
+  <div class="card-panel settings-card">
+    <h2>Instalar no celular (PWA)</h2>
+    <p class="subtitle">Adicione à tela inicial para usar em tela cheia como aplicativo nativo, sempre sincronizado.</p>
+    <div class="api-url-row">
+      <button class="btn-primary" id="btn-pwa-install" style="display:none" onclick="promptPwaInstall()">Instalar aplicativo</button>
+    </div>
+    <div id="pwa-install-hint" class="meta-text" style="margin-top:6px">
+      Android (Chrome): menu <strong>⋮ → Instalar aplicativo</strong> · iPhone (Safari): <strong>Compartilhar → Tela de Início</strong>.
+    </div>
+  </div>
+
+  <div class="card-panel settings-card">
+    <h2>Pluggy Open Finance</h2>
+    <div id="pluggy-settings-info" class="pluggy-meta-list">Carregando status...</div>
+    <div class="webhook-box" id="webhook-box" style="display:none">
+      <label>URL do Webhook</label>
+      <div class="api-url-row">
+        <input id="webhook-url-display" readonly>
+        <button class="btn-ghost" onclick="copyWebhookUrl()">Copiar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card-panel settings-card">
+    <h2>Servidor da API</h2>
+    <p class="subtitle">Na Web/PWA deixe vazio. No APK Android, informe o endereço do seu servidor.</p>
+    <div class="api-url-row">
+      <input id="api-base-input" placeholder="Mesma origem ou https://seu-servidor">
+      <button class="btn-primary btn-sm" onclick="saveApiBase()">Salvar</button>
+      <button class="btn-ghost" onclick="testApiConnection()">Testar</button>
+    </div>
+    <div id="api-status-info" class="meta-text" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card-panel settings-card">
+    <h2>Dados</h2>
+    <div class="settings">
+      <button onclick="exportCSV()">Exportar extrato (CSV)</button>
+      <button onclick="exportData()">Exportar backup completo (JSON)</button>
+      <button class="danger" onclick="clearAll()">Limpar banco de dados local</button>
+    </div>
   </div>
 </div>
 </div>
 
-<!-- EDIT MODAL -->
+<!-- RECATEGORIZE / EDIT MODAL -->
 <div class="modal-ov" id="m-ov" onclick="if(event.target===this)closeM()">
   <div class="modal">
-    <h3>Editar</h3>
+    <h3>Ajustar transação</h3>
     <input type="hidden" id="e-id">
-    <label>Tipo <select id="e-type" onchange="fillCats('e')"><option value="receita">Receita</option><option value="expense">Despesa</option></select></label>
+    <label>Tipo <select id="e-type" onchange="fillCats('e')"><option value="expense">Despesa</option><option value="receita">Receita</option></select></label>
     <label>Categoria <select id="e-cat"></select></label>
     <label>Descrição <input id="e-desc"></label>
-    <label>Valor <input id="e-amt" inputmode="numeric" class="money-input"></label>
-    <label>Data <input id="e-date" type="date"></label>
+    <label class="checkbox-label" style="margin:8px 0 4px">
+      <input type="checkbox" id="e-internal">
+      <span>Ignorar nas análises (RDB, pagamento de fatura ou transferência interna)</span>
+    </label>
+    <label class="checkbox-label" style="margin:4px 0 4px">
+      <input type="checkbox" id="e-apply-merchant">
+      <span>Aplicar categoria para todo este estabelecimento</span>
+    </label>
     <div class="modal-btns">
-      <button class="btn-cx" onclick="closeM()">Cancelar</button>
-      <button class="btn-sv" onclick="saveTx()">Salvar</button>
+      <button class="btn-ghost" onclick="closeM()">Cancelar</button>
+      <button class="btn-primary btn-sm" onclick="saveTx()">Salvar</button>
     </div>
   </div>
 </div>
@@ -123,23 +434,40 @@
     <h3>Confirmar</h3>
     <p id="confirm-msg">Tem certeza?</p>
     <div class="confirm-btns">
-      <button class="btn-confirm-cancel" id="confirm-no">Cancelar</button>
-      <button class="btn-confirm-del" id="confirm-yes">Confirmar</button>
+      <button class="btn-ghost" id="confirm-no">Cancelar</button>
+      <button class="btn-danger-solid" id="confirm-yes">Confirmar</button>
     </div>
   </div>
 </div>
 
-<!-- Bottom nav -->
-<div class="bnav">
-  <button class="on" onclick="goTab('overview')"><span>📊</span>Visão Geral</button>
-  <button onclick="goTab('analysis')"><span>📈</span>Análise</button>
-  <button onclick="goTab('budgets')"><span>💰</span>Orçamentos</button>
-  <button onclick="goTab('settings')"><span>⚙️</span>Config</button>
-</div>
+<!-- Mobile Bottom Nav (Clean SVG icons) -->
+<nav class="bnav" aria-label="Navegação principal">
+  <button class="on" data-tab="overview" onclick="goTab('overview')">
+    <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+    <span>Geral</span>
+  </button>
+  <button data-tab="accounts" onclick="goTab('accounts')">
+    <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20"/></svg>
+    <span>Contas</span>
+  </button>
+  <button data-tab="analysis" onclick="goTab('analysis')">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+    <span>Insights</span>
+  </button>
+  <button data-tab="budgets" onclick="goTab('budgets')">
+    <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1-1.5 2.5-1.5s2.5.6 2.5 1.7c0 2.3-5 1.4-5 3.8 0 1 1 1.7 2.5 1.7s2.5-.7 2.5-1.7"/></svg>
+    <span>Metas</span>
+  </button>
+  <button data-tab="settings" onclick="goTab('settings')">
+    <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <span>Ajustes</span>
+  </button>
+</nav>
 
 <div id="toast-c" class="toast-container"></div>
 
-<script src="localforage.min.js"></script>
+<!-- Pluggy Connect Widget SDK -->
+<script src="https://cdn.pluggy.ai/pluggy-connect/v2.8.2/pluggy-connect.js"></script>
 <script src="app.js" defer></script>
 </body>
 </html>
